@@ -380,12 +380,53 @@ app.delete('/api/recipes/:id', (req: Request, res: Response) => {
   res.json({ success: true });
 });
 
-// Weekly Plan
+// Weekly Plan (auto-pushes to Delbridge Family App & Google Calendar when configured)
+let planSyncTimer: ReturnType<typeof setTimeout> | null = null;
+
+async function notifyCommandCenterPlanSync(): Promise<{ ok: boolean; status: string; daysSynced?: number; error?: string }> {
+  const cfg = loadAiConfig();
+  const base = (cfg.commandCenterUrl || '').replace(/\/+$/, '');
+  if (!base) return { ok: false, status: 'not_configured' };
+  try {
+    const resp = await fetch(`${base}/api/homelab/mpishi/sync-plan`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ direction: 'pull', sync_to_gcal: true, actor: 'Mpishi Planner' }),
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!resp.ok) {
+      return { ok: false, status: 'error', error: `HTTP ${resp.status}` };
+    }
+    const data: any = await resp.json();
+    return {
+      ok: true,
+      status: data?.result?.status || 'synced',
+      daysSynced: Number(data?.result?.days_synced || 0),
+    };
+  } catch (err: any) {
+    return { ok: false, status: 'offline', error: err?.message || 'Command Center unreachable' };
+  }
+}
+
 app.put('/api/plan', (req: Request, res: Response) => {
   const db = readDb();
   db.weeklyPlan = req.body;
   writeDb(db);
+
+  // Debounced non-blocking auto-push to Delbridge Family App -> Google Calendar
+  const cfg = loadAiConfig();
+  if (cfg.autoSyncPlan !== false && cfg.commandCenterUrl) {
+    if (planSyncTimer) clearTimeout(planSyncTimer);
+    planSyncTimer = setTimeout(() => {
+      notifyCommandCenterPlanSync().catch(() => {});
+    }, 1200);
+  }
   res.json({ success: true });
+});
+
+app.post('/api/plan/sync-console', async (_req: Request, res: Response) => {
+  const result = await notifyCommandCenterPlanSync();
+  res.status(result.ok ? 200 : 502).json(result);
 });
 
 // Inventory
@@ -499,6 +540,8 @@ interface MpishiAiConfig {
   ollamaModel: string;
   ollamaVisionModel: string;
   averyServiceUrl: string;
+  commandCenterUrl: string;
+  autoSyncPlan: boolean;
   preferLocal: boolean;
 }
 
@@ -508,6 +551,8 @@ function loadAiConfig(): MpishiAiConfig {
     ollamaModel: process.env.OLLAMA_MODEL || 'qwen2.5:7b',
     ollamaVisionModel: process.env.OLLAMA_VISION_MODEL || 'gemma3:4b',
     averyServiceUrl: (process.env.AVERY_SERVICE_URL || '').replace(/\/+$/, ''),
+    commandCenterUrl: (process.env.DELBRIDGE_CONSOLE_URL || 'http://100.110.217.40:8765').replace(/\/+$/, ''),
+    autoSyncPlan: true,
     preferLocal: true,
   };
   try {
@@ -518,6 +563,8 @@ function loadAiConfig(): MpishiAiConfig {
         ollamaModel: String(saved.ollamaModel || defaults.ollamaModel),
         ollamaVisionModel: String(saved.ollamaVisionModel || defaults.ollamaVisionModel),
         averyServiceUrl: String(saved.averyServiceUrl || defaults.averyServiceUrl).replace(/\/+$/, ''),
+        commandCenterUrl: String(saved.commandCenterUrl !== undefined ? saved.commandCenterUrl : defaults.commandCenterUrl).replace(/\/+$/, ''),
+        autoSyncPlan: saved.autoSyncPlan !== undefined ? Boolean(saved.autoSyncPlan) : defaults.autoSyncPlan,
         preferLocal: saved.preferLocal !== false,
       };
     }
@@ -532,6 +579,8 @@ function saveAiConfig(updates: Partial<MpishiAiConfig>): MpishiAiConfig {
     ollamaModel: updates.ollamaModel ? String(updates.ollamaModel).trim() : cur.ollamaModel,
     ollamaVisionModel: updates.ollamaVisionModel ? String(updates.ollamaVisionModel).trim() : cur.ollamaVisionModel,
     averyServiceUrl: updates.averyServiceUrl !== undefined ? String(updates.averyServiceUrl).trim().replace(/\/+$/, '') : cur.averyServiceUrl,
+    commandCenterUrl: updates.commandCenterUrl !== undefined ? String(updates.commandCenterUrl).trim().replace(/\/+$/, '') : cur.commandCenterUrl,
+    autoSyncPlan: updates.autoSyncPlan !== undefined ? Boolean(updates.autoSyncPlan) : cur.autoSyncPlan,
     preferLocal: updates.preferLocal !== undefined ? Boolean(updates.preferLocal) : cur.preferLocal,
   };
   fs.writeFileSync(AI_CONFIG_FILE, JSON.stringify(next, null, 2), 'utf-8');
@@ -667,6 +716,8 @@ app.get('/api/ai/status', async (_req: Request, res: Response) => {
     ollamaUrl: cfg.ollamaUrl,
     ollamaModel: cfg.ollamaModel,
     ollamaVisionModel: cfg.ollamaVisionModel,
+    commandCenterUrl: cfg.commandCenterUrl,
+    autoSyncPlan: cfg.autoSyncPlan,
     availableModels: ol.models,
     geminiReady,
     error: ol.online || geminiReady ? '' : (ol.error || 'No local Ollama or Gemini key configured'),
@@ -686,6 +737,8 @@ app.post('/api/ai/config', async (req: Request, res: Response) => {
       ollamaUrl: saved.ollamaUrl,
       ollamaModel: saved.ollamaModel,
       ollamaVisionModel: saved.ollamaVisionModel,
+      commandCenterUrl: saved.commandCenterUrl,
+      autoSyncPlan: saved.autoSyncPlan,
       availableModels: ol.models,
       geminiReady,
       error: ol.online || geminiReady ? '' : (ol.error || 'Ollama unreachable'),

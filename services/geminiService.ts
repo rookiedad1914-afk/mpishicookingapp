@@ -15,6 +15,8 @@ export interface MpishiAiStatus {
   ollamaUrl: string;
   ollamaModel: string;
   ollamaVisionModel: string;
+  commandCenterUrl?: string;
+  autoSyncPlan?: boolean;
   availableModels: string[];
   geminiReady: boolean;
   error?: string;
@@ -28,12 +30,23 @@ export const getMpishiAiStatus = async (): Promise<MpishiAiStatus | null> => {
   return null;
 };
 
-export const saveMpishiAiConfig = async (cfg: { ollamaUrl?: string; ollamaModel?: string; ollamaVisionModel?: string }) => {
+export const saveMpishiAiConfig = async (cfg: {
+  ollamaUrl?: string;
+  ollamaModel?: string;
+  ollamaVisionModel?: string;
+  commandCenterUrl?: string;
+  autoSyncPlan?: boolean;
+}) => {
   const r = await fetch('/api/ai/config', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(cfg),
   });
+  return await r.json();
+};
+
+export const syncPlanToCommandCenter = async (): Promise<{ ok: boolean; status: string; daysSynced?: number; error?: string }> => {
+  const r = await fetch('/api/plan/sync-console', { method: 'POST' });
   return await r.json();
 };
 

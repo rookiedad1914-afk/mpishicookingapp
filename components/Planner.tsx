@@ -1,7 +1,8 @@
 
 import React, { useState } from 'react';
-import { Plus, X, Calendar, ShoppingBag, UtensilsCrossed, Store, PenTool } from 'lucide-react';
+import { Plus, X, Calendar, ShoppingBag, UtensilsCrossed, Store, PenTool, RefreshCw } from 'lucide-react';
 import { Recipe, WeeklyPlan, DAYS_OF_WEEK, MEAL_TYPES, DayOfWeek, MealType, DINING_OUT_ID } from '../types';
+import { syncPlanToCommandCenter } from '../services/geminiService';
 import RecipeSelector from './RecipeSelector';
 
 interface PlannerProps {
@@ -13,6 +14,30 @@ interface PlannerProps {
 
 const Planner: React.FC<PlannerProps> = ({ plan, recipes, onUpdatePlan, onGenerateShoppingList }) => {
   const [selectingFor, setSelectingFor] = useState<{ day: DayOfWeek, meal: MealType } | null>(null);
+  const [syncingConsole, setSyncingConsole] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+
+  const handleSyncToFamilyApp = async () => {
+    setSyncingConsole(true);
+    setSyncNotice(null);
+    try {
+      const res = await syncPlanToCommandCenter();
+      if (res.ok) {
+        setSyncNotice(
+          res.daysSynced && res.daysSynced > 0
+            ? `Synced ${res.daysSynced} day(s) to Delbridge Family App & Google Calendar.`
+            : 'Family App & Google Calendar are already up to date.'
+        );
+      } else {
+        setSyncNotice(`Could not reach Delbridge Family App (${res.error || res.status}).`);
+      }
+    } catch {
+      setSyncNotice('Could not reach Delbridge Family App.');
+    } finally {
+      setSyncingConsole(false);
+      setTimeout(() => setSyncNotice(null), 5000);
+    }
+  };
 
   const handleSelectRecipe = (recipeId: string) => {
     if (!selectingFor) return;
@@ -59,28 +84,42 @@ const Planner: React.FC<PlannerProps> = ({ plan, recipes, onUpdatePlan, onGenera
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-           <h2 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
-             <Calendar className="w-6 h-6 text-chef-600" />
+           <h2 className="font-display text-2xl font-semibold text-[#1C1915] flex items-center gap-2">
+             <Calendar className="w-6 h-6 text-[#1D3B2A]" />
              Weekly Meal Plan
            </h2>
-           <p className="text-gray-500 text-sm">Plan your meals for the week.</p>
+           <p className="text-[#5C564E] text-sm">Edits auto-push to the Delbridge Family App &amp; Google Calendar.</p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-2.5">
+           <button 
+             onClick={handleSyncToFamilyApp}
+             disabled={syncingConsole}
+             className="flex items-center gap-2 px-4 py-2 bg-[#1D3B2A] text-[#FDFBF7] rounded-lg text-sm font-semibold hover:bg-[#2D6A4F] transition-colors disabled:opacity-60"
+           >
+             <RefreshCw className={`w-4 h-4 ${syncingConsole ? 'animate-spin' : ''}`} />
+             {syncingConsole ? 'Syncing...' : 'Sync to Family App & Calendar'}
+           </button>
            <button 
              onClick={clearPlan}
-             className="px-4 py-2 text-red-500 bg-red-50 hover:bg-red-100 rounded-lg text-sm font-medium transition-colors"
+             className="px-4 py-2 text-[#A54E20] bg-[#FDF6F0] border border-[#EED1BC] hover:bg-[#F8E8DC] rounded-lg text-sm font-medium transition-colors"
            >
              Clear Plan
            </button>
            <button 
              onClick={onGenerateShoppingList}
-             className="flex items-center gap-2 px-5 py-2 bg-chef-600 text-white rounded-lg font-bold hover:bg-chef-700 shadow-lg shadow-chef-100 transition-all"
+             className="flex items-center gap-2 px-5 py-2 bg-[#C4622D] text-[#FDFBF7] rounded-lg font-semibold hover:bg-[#A54E20] transition-all"
            >
              <ShoppingBag className="w-4 h-4" />
              Shopping List
            </button>
         </div>
       </div>
+
+      {syncNotice && (
+        <div className="px-4 py-2.5 rounded-xl bg-[#FDFBF7] border border-[#D8CFC0] text-xs font-medium text-[#1D3B2A]">
+          {syncNotice}
+        </div>
+      )}
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
         {/* Desktop Grid Header */}

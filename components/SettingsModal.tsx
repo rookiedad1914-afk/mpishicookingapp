@@ -38,6 +38,8 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, recipes, invento
   const [ollamaUrl, setOllamaUrl] = useState('http://127.0.0.1:11434');
   const [textModel, setTextModel] = useState('qwen2.5:7b');
   const [visionModel, setVisionModel] = useState('gemma3:4b');
+  const [commandCenterUrl, setCommandCenterUrl] = useState('http://100.110.217.40:8765');
+  const [autoSyncPlan, setAutoSyncPlan] = useState(true);
   const [aiSaving, setAiSaving] = useState(false);
   const [aiMessage, setAiMessage] = useState<string | null>(null);
 
@@ -54,6 +56,8 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, recipes, invento
       if (status.ollamaUrl) setOllamaUrl(status.ollamaUrl);
       if (status.ollamaModel) setTextModel(status.ollamaModel);
       if (status.ollamaVisionModel) setVisionModel(status.ollamaVisionModel);
+      if (status.commandCenterUrl !== undefined) setCommandCenterUrl(status.commandCenterUrl);
+      if (status.autoSyncPlan !== undefined) setAutoSyncPlan(status.autoSyncPlan);
     });
     getCookbookEnrichStatus().then(st => {
       if (st) setEnrichStatus(st);
@@ -104,6 +108,8 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, recipes, invento
         ollamaUrl: ollamaUrl.trim(),
         ollamaModel: textModel.trim(),
         ollamaVisionModel: visionModel.trim(),
+        commandCenterUrl: commandCenterUrl.trim(),
+        autoSyncPlan,
       });
       setAiStatus(updated);
       onAiStatusUpdated?.(updated);
@@ -308,6 +314,25 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, recipes, invento
                             className="w-full px-3 py-2 text-xs font-mono bg-[#FDFBF7] border border-[#D8CFC0] rounded-lg focus:outline-none focus:border-[#1D3B2A]"
                         />
                     </div>
+                </div>
+                <div>
+                    <label className="block text-[11px] font-medium text-[#5C564E] mb-1">Delbridge Family App URL (for Meal Plan &amp; Calendar sync)</label>
+                    <input
+                        type="text"
+                        value={commandCenterUrl}
+                        onChange={(e) => setCommandCenterUrl(e.target.value)}
+                        placeholder="http://100.110.217.40:8765"
+                        className="w-full px-3 py-2 text-xs font-mono bg-[#FDFBF7] border border-[#D8CFC0] rounded-lg focus:outline-none focus:border-[#1D3B2A]"
+                    />
+                    <label className="mt-1.5 flex items-center gap-2 text-[11px] text-[#5C564E] cursor-pointer">
+                        <input
+                            type="checkbox"
+                            checked={autoSyncPlan}
+                            onChange={(e) => setAutoSyncPlan(e.target.checked)}
+                            className="accent-[#1D3B2A] rounded"
+                        />
+                        <span>Auto-push meal plan edits to Family App &amp; Google Calendar</span>
+                    </label>
                 </div>
                 <div className="flex items-center justify-between gap-2 pt-1">
                     <span className="text-[11px] text-[#5C564E]">
