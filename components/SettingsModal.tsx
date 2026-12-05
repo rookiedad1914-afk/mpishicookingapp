@@ -338,7 +338,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, recipes, invento
                     <span className="text-[11px] text-[#5C564E]">
                         {aiStatus?.availableModels?.length
                             ? `Models ready: ${aiStatus.availableModels.slice(0, 3).join(', ')}`
-                            : '100% Nut-Free SunButter guard active'}
+                            : 'Local Ollama GPU ready'}
                     </span>
                     <button
                         type="button"

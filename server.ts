@@ -752,7 +752,7 @@ app.post('/api/ai/parse', async (req: Request, res: Response) => {
   try {
     const { text, imageBase64 } = req.body;
     const systemPrompt =
-      'You are Avery & Mpishi, culinary assistant for the Delbridge Family Kitchen (100% nut-free SunButter household). ' +
+      'You are Avery & Mpishi, culinary assistant for the Delbridge Family Kitchen. ' +
       'Extract a structured recipe and return ONLY valid JSON with keys: ' +
       'title (string), description (string), prepTime (number), cookTime (number), servings (number), calories (number), ' +
       'tags (string[]), imageUrl (string), ingredients ([{item, amount, unit, originalString}]), instructions (string[]).';
@@ -792,7 +792,7 @@ app.post('/api/ai/modify', async (req: Request, res: Response) => {
   try {
     const { recipe, request } = req.body;
     const systemPrompt =
-      'You are Avery & Mpishi, culinary assistant for the Delbridge Family Kitchen (strictly 100% nut-free; use SunButter instead of peanuts/tree nuts). ' +
+      'You are Avery & Mpishi, culinary assistant for the Delbridge Family Kitchen. ' +
       'Return ONLY the full updated recipe JSON with keys: title, description, prepTime, cookTime, servings, calories, tags, imageUrl, ingredients ([{item, amount, unit, originalString}]), instructions (string[]).';
     const userPrompt = `Original Recipe:\n${JSON.stringify(recipe)}\n\nUser Request: "${request}"\nReturn the full modified recipe JSON preserving imageUrl unless asked otherwise.`;
 
@@ -827,7 +827,7 @@ app.post('/api/ai/suggest', async (req: Request, res: Response) => {
     }));
 
     const systemPrompt =
-      'You are Avery & Mpishi for the Delbridge Family Kitchen (100% nut-free SunButter household). ' +
+      'You are Avery & Mpishi for the Delbridge Family Kitchen. ' +
       'Return ONLY a JSON object {"ids": ["recipe-id-1", "recipe-id-2"]} containing the matching recipe IDs ranked best first.';
     const userPrompt =
       `User Query: "${query}"\n` +

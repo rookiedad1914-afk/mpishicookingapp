@@ -164,7 +164,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin }) => {
           </div>
           
           <div className="bg-[#EDE6D8]/70 p-3.5 text-center border-t border-[#D8CFC0]">
-            <p className="text-[11px] text-[#5C564E] font-medium">Delbridge Homelab LXC • Local Avery AI • 100% Nut-Free</p>
+            <p className="text-[11px] text-[#5C564E] font-medium">Delbridge Homelab LXC • Local Avery AI</p>
           </div>
         </div>
 
