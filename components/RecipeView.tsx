@@ -6,7 +6,7 @@ import {
   Utensils, ListOrdered, Plus, X, Tag, CalendarCheck, Pencil, Refrigerator, Minus, Globe, ExternalLink, Save, Type, GripVertical, Edit
 } from 'lucide-react';
 import { Recipe, Ingredient } from '../types';
-import { modifyRecipeWithAI } from '../services/geminiService';
+import { modifyRecipeWithAI, enrichSingleRecipe } from '../services/geminiService';
 import { v4 as uuidv4 } from 'uuid';
 import RecipeEditorModal from './RecipeEditorModal';
 
@@ -27,6 +27,7 @@ const RecipeView: React.FC<RecipeViewProps> = ({ recipe, onBack, onUpdate, onSav
   const [cookViewMode, setCookViewMode] = useState<'ingredients' | 'steps'>('steps');
   const [completedSteps, setCompletedSteps] = useState<number[]>([]);
   const [isModifying, setIsModifying] = useState(false);
+  const [isEnriching, setIsEnriching] = useState(false);
   const [modifyPrompt, setModifyPrompt] = useState('');
   const [showModifyInput, setShowModifyInput] = useState(false);
   
@@ -112,6 +113,21 @@ const RecipeView: React.FC<RecipeViewProps> = ({ recipe, onBack, onUpdate, onSav
       alert('Failed to modify recipe. Try again.');
     } finally {
       setIsModifying(false);
+    }
+  };
+
+  const handleEnrichThisRecipe = async () => {
+    setIsEnriching(true);
+    try {
+      const res = await enrichSingleRecipe(recipe.id, { autoTag: true, findPhoto: true });
+      if (res?.recipe) {
+        onUpdate(res.recipe);
+      }
+    } catch (e) {
+      console.error(e);
+      alert('Could not refresh photo & tags. Check Avery AI connection in Settings.');
+    } finally {
+      setIsEnriching(false);
     }
   };
 
@@ -500,6 +516,16 @@ const RecipeView: React.FC<RecipeViewProps> = ({ recipe, onBack, onUpdate, onSav
             )}
         </div>
         <div className="flex gap-2">
+          <button
+             onClick={handleEnrichThisRecipe}
+             disabled={isEnriching}
+             className="px-3 py-2 bg-[#1D3B2A]/10 text-[#1D3B2A] hover:bg-[#1D3B2A]/15 rounded-lg font-semibold text-sm flex items-center gap-1.5 transition-colors border border-[#1D3B2A]/20 disabled:opacity-60"
+             title="Use Avery to auto-tag and find a fresh local food photo"
+           >
+            {isEnriching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
+            <span className="hidden sm:inline">{isEnriching ? 'Refreshing...' : 'Auto-Tag & Photo'}</span>
+          </button>
+
           <button 
              onClick={() => setShowFullEditor(true)}
              className="px-3 py-2 bg-chef-50 text-chef-700 hover:bg-chef-100 rounded-lg font-bold text-sm flex items-center gap-2 transition-colors border border-chef-100"

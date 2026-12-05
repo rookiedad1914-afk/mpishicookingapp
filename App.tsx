@@ -723,6 +723,10 @@ const App: React.FC = () => {
             setAiStatus(status);
             setApiKeyMissing(!status.online);
           }}
+          onCookbookEnriched={async () => {
+            const syncResult = await storage.syncWithServer();
+            if (syncResult?.recipes) setRecipes(syncResult.recipes);
+          }}
         />
       )}
 

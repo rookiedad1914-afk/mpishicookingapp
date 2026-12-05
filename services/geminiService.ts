@@ -37,6 +37,55 @@ export const saveMpishiAiConfig = async (cfg: { ollamaUrl?: string; ollamaModel?
   return await r.json();
 };
 
+export interface CookbookEnrichStatus {
+  running: boolean;
+  total: number;
+  processed: number;
+  taggedCount: number;
+  photoCount: number;
+  skippedCount: number;
+  currentTitle: string;
+  errors: string[];
+  startedAt: string | null;
+  lastFinishedAt: string | null;
+  backupFile: string | null;
+}
+
+export const getCookbookEnrichStatus = async (): Promise<CookbookEnrichStatus | null> => {
+  try {
+    const r = await fetch('/api/ai/enrich-status');
+    if (r.ok) return await r.json();
+  } catch {}
+  return null;
+};
+
+export const startCookbookEnrich = async (opts: { autoTag: boolean; findPhotos: boolean; overwritePhotos?: boolean }) => {
+  const r = await fetch('/api/ai/enrich-cookbook', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(opts),
+  });
+  return await r.json();
+};
+
+export const stopCookbookEnrich = async () => {
+  const r = await fetch('/api/ai/enrich-stop', { method: 'POST' });
+  return await r.json();
+};
+
+export const enrichSingleRecipe = async (
+  recipeId: string,
+  opts: { autoTag?: boolean; findPhoto?: boolean; customQuery?: string } = {}
+) => {
+  const r = await fetch(`/api/ai/enrich-recipe/${encodeURIComponent(recipeId)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(opts),
+  });
+  if (!r.ok) throw new Error('Failed to enrich recipe');
+  return await r.json();
+};
+
 // The default placeholder image
 const DEFAULT_IMAGE_URL = "https://images.unsplash.com/photo-1605522283494-4905a81284d7?q=80&w=1080&auto=format&fit=crop";
 

@@ -1,8 +1,16 @@
 
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Settings, Download, Upload, Database, FileJson, FileSpreadsheet, RefreshCw, ArrowRight, CheckCircle, ArrowLeft, Eye, Trash2, AlertTriangle, Sparkles } from 'lucide-react';
+import { X, Settings, Download, Upload, Database, FileJson, FileSpreadsheet, RefreshCw, ArrowRight, CheckCircle, ArrowLeft, Eye, Trash2, AlertTriangle, Sparkles, Image as ImageIcon, Square } from 'lucide-react';
 import * as dataService from '../services/dataService';
-import { getMpishiAiStatus, MpishiAiStatus, saveMpishiAiConfig } from '../services/geminiService';
+import {
+  CookbookEnrichStatus,
+  getCookbookEnrichStatus,
+  getMpishiAiStatus,
+  MpishiAiStatus,
+  saveMpishiAiConfig,
+  startCookbookEnrich,
+  stopCookbookEnrich,
+} from '../services/geminiService';
 import { Recipe, WeeklyPlan } from '../types';
 import { getInventoryLocations } from '../services/storageService';
 
@@ -14,12 +22,13 @@ interface SettingsModalProps {
   onImportData: (type: 'RECIPES' | 'INVENTORY' | 'BACKUP', data: any) => void;
   onReset?: () => void; // New prop for clearing data
   onAiStatusUpdated?: (status: MpishiAiStatus) => void;
+  onCookbookEnriched?: () => void;
 }
 
 type ViewState = 'MENU' | 'CSV_WIZARD';
 type WizardStep = 'UPLOAD' | 'MAP' | 'PREVIEW' | 'CONFIRM';
 
-const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, recipes, inventory, weeklyPlan, onImportData, onReset, onAiStatusUpdated }) => {
+const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, recipes, inventory, weeklyPlan, onImportData, onReset, onAiStatusUpdated, onCookbookEnriched }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [view, setView] = useState<ViewState>('MENU');
@@ -32,6 +41,12 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, recipes, invento
   const [aiSaving, setAiSaving] = useState(false);
   const [aiMessage, setAiMessage] = useState<string | null>(null);
 
+  // Cookbook Auto-Tag & Photo Enrichment State
+  const [enrichAutoTag, setEnrichAutoTag] = useState(true);
+  const [enrichFindPhotos, setEnrichFindPhotos] = useState(true);
+  const [enrichStatus, setEnrichStatus] = useState<CookbookEnrichStatus | null>(null);
+  const [enrichStarting, setEnrichStarting] = useState(false);
+
   useEffect(() => {
     getMpishiAiStatus().then(status => {
       if (!status) return;
@@ -40,7 +55,46 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, recipes, invento
       if (status.ollamaModel) setTextModel(status.ollamaModel);
       if (status.ollamaVisionModel) setVisionModel(status.ollamaVisionModel);
     });
+    getCookbookEnrichStatus().then(st => {
+      if (st) setEnrichStatus(st);
+    });
   }, []);
+
+  useEffect(() => {
+    if (!enrichStatus?.running) return;
+    const timer = setInterval(async () => {
+      const st = await getCookbookEnrichStatus();
+      if (st) {
+        setEnrichStatus(st);
+        if (!st.running) {
+          onCookbookEnriched?.();
+        }
+      }
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [enrichStatus?.running, onCookbookEnriched]);
+
+  const handleStartEnrich = async () => {
+    setEnrichStarting(true);
+    try {
+      const res = await startCookbookEnrich({
+        autoTag: enrichAutoTag,
+        findPhotos: enrichFindPhotos,
+        overwritePhotos: false,
+      });
+      if (res?.job) setEnrichStatus(res.job);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setEnrichStarting(false);
+    }
+  };
+
+  const handleStopEnrich = async () => {
+    await stopCookbookEnrich();
+    const st = await getCookbookEnrichStatus();
+    if (st) setEnrichStatus(st);
+  };
 
   const handleSaveAiConfig = async () => {
     setAiSaving(true);
@@ -278,6 +332,88 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, recipes, invento
                     }`}>
                         {aiMessage}
                     </div>
+                )}
+            </div>
+        </div>
+
+        {/* Auto-Tag & Self-Hosted Food Photo Enrichment */}
+        <div className="p-4 bg-[#FDFBF7] border border-[#D8CFC0] rounded-xl space-y-3">
+            <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-semibold text-[#1C1915] flex items-center gap-2">
+                    <ImageIcon className="w-4 h-4 text-[#1D3B2A]" />
+                    Auto-Tag &amp; Find Recipe Photos
+                </h4>
+                <span className="text-[11px] font-medium text-[#5C564E] tabular-nums">
+                    {recipes.length} recipes
+                </span>
+            </div>
+            <p className="text-xs text-[#5C564E] leading-relaxed">
+                Uses Avery to standardize tags (meal, cuisine, protein, style) and downloads real food photos directly into Mpishi&apos;s local storage for any placeholder images. Creates an automatic backup first.
+            </p>
+            <div className="space-y-1.5 text-xs text-[#1C1915]">
+                <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                        type="checkbox"
+                        checked={enrichAutoTag}
+                        onChange={(e) => setEnrichAutoTag(e.target.checked)}
+                        disabled={enrichStatus?.running}
+                        className="accent-[#1D3B2A] rounded"
+                    />
+                    <span>Auto-tag recipes with fewer than 3 tags (keeps existing tags)</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                        type="checkbox"
+                        checked={enrichFindPhotos}
+                        onChange={(e) => setEnrichFindPhotos(e.target.checked)}
+                        disabled={enrichStatus?.running}
+                        className="accent-[#1D3B2A] rounded"
+                    />
+                    <span>Find &amp; save local photos for placeholder/missing images</span>
+                </label>
+            </div>
+
+            {enrichStatus && (enrichStatus.running || enrichStatus.lastFinishedAt) && (
+                <div className="p-3 bg-[#F6F2EA] border border-[#D8CFC0] rounded-lg space-y-2">
+                    <div className="flex items-center justify-between text-xs font-medium text-[#1C1915] tabular-nums">
+                        <span className="truncate pr-2">
+                            {enrichStatus.running ? `Processing: ${enrichStatus.currentTitle}` : `Finished: ${enrichStatus.currentTitle}`}
+                        </span>
+                        <span>{enrichStatus.processed} / {enrichStatus.total}</span>
+                    </div>
+                    <div className="w-full h-2 bg-[#EDE6D8] rounded-full overflow-hidden">
+                        <div
+                            className="h-full bg-[#1D3B2A] transition-all duration-300"
+                            style={{ width: `${enrichStatus.total > 0 ? Math.round((enrichStatus.processed / enrichStatus.total) * 100) : 0}%` }}
+                        />
+                    </div>
+                    <div className="flex flex-wrap gap-3 text-[11px] text-[#5C564E] tabular-nums">
+                        <span>Tagged: <strong className="text-[#1C1915]">{enrichStatus.taggedCount}</strong></span>
+                        <span>Photos saved: <strong className="text-[#1C1915]">{enrichStatus.photoCount}</strong></span>
+                        <span>Skipped: <strong className="text-[#1C1915]">{enrichStatus.skippedCount}</strong></span>
+                    </div>
+                </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+                {enrichStatus?.running ? (
+                    <button
+                        type="button"
+                        onClick={handleStopEnrich}
+                        className="px-3.5 py-1.5 bg-[#C4622D] hover:bg-[#A54E20] text-[#FDFBF7] rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                    >
+                        <Square className="w-3 h-3 fill-current" /> Stop
+                    </button>
+                ) : (
+                    <button
+                        type="button"
+                        onClick={handleStartEnrich}
+                        disabled={enrichStarting || (!enrichAutoTag && !enrichFindPhotos)}
+                        className="px-3.5 py-1.5 bg-[#C4622D] hover:bg-[#A54E20] text-[#FDFBF7] rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                    >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        {enrichStarting ? 'Starting...' : 'Enrich All Recipes'}
+                    </button>
                 )}
             </div>
         </div>

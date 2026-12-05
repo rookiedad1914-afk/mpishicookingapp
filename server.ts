@@ -811,6 +811,354 @@ app.post('/api/ai/suggest', async (req: Request, res: Response) => {
 });
 
 // -------------------------------------------------------------------
+// 5b. Cookbook Auto-Tagging & Self-Hosted Food Photo Enrichment
+// -------------------------------------------------------------------
+interface EnrichJobState {
+  running: boolean;
+  stopRequested: boolean;
+  total: number;
+  processed: number;
+  taggedCount: number;
+  photoCount: number;
+  skippedCount: number;
+  currentTitle: string;
+  errors: string[];
+  startedAt: string | null;
+  lastFinishedAt: string | null;
+  backupFile: string | null;
+}
+
+const enrichJob: EnrichJobState = {
+  running: false,
+  stopRequested: false,
+  total: 0,
+  processed: 0,
+  taggedCount: 0,
+  photoCount: 0,
+  skippedCount: 0,
+  currentTitle: '',
+  errors: [],
+  startedAt: null,
+  lastFinishedAt: null,
+  backupFile: null,
+};
+
+function isPlaceholderImage(url?: string): boolean {
+  if (!url || !url.trim()) return true;
+  const u = url.toLowerCase();
+  return (
+    u.includes('1605522283494-4905a81284d7') ||
+    u.includes('example.com') ||
+    u.includes('placeholder')
+  );
+}
+
+function cleanTitleForSearch(title: string): string {
+  return title
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\b(final|v\d+|copy|modified|recipe|easy|best|homemade|mom'?s|dad'?s|[a-z]+'s)\b/gi, ' ')
+    .replace(/[^a-zA-Z0-9\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function downloadImageToLocal(imageUrl: string, recipeId: string): Promise<string | null> {
+  try {
+    const resp = await fetch(imageUrl, {
+      headers: { 'User-Agent': 'MpishiDelbridgeKitchen/1.0 (self-hosted family cookbook)' },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!resp.ok) return null;
+    const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.startsWith('image/') || contentType.includes('svg')) return null;
+    const arrayBuf = await resp.arrayBuffer();
+    if (arrayBuf.byteLength < 4096) return null;
+    const ext = contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : 'jpg';
+    const safeId = String(recipeId || 'r').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24);
+    const filename = `enrich_${safeId}_${Date.now()}.${ext}`;
+    fs.writeFileSync(path.join(IMAGES_DIR, filename), Buffer.from(arrayBuf));
+    return `/api/images/${filename}`;
+  } catch {
+    return null;
+  }
+}
+
+async function searchFoodPhotoUrl(query: string): Promise<string | null> {
+  const cleanQ = query.trim();
+  if (!cleanQ) return null;
+  const headers = { 'User-Agent': 'MpishiDelbridgeKitchen/1.0 (self-hosted family cookbook)' };
+
+  // 1. TheMealDB (curated cooked dish photography)
+  const mealDbQueries = [cleanQ];
+  const words = cleanQ.split(/\s+/).filter(Boolean);
+  if (words.length > 2) mealDbQueries.push(words.slice(-2).join(' '));
+  for (const mq of mealDbQueries) {
+    try {
+      const r = await fetch(`https://www.themealdb.com/api/json/v1/1/search.php?s=${encodeURIComponent(mq)}`, {
+        headers,
+        signal: AbortSignal.timeout(7000),
+      });
+      if (r.ok) {
+        const d: any = await r.json();
+        const thumb = d?.meals?.[0]?.strMealThumb;
+        if (thumb && typeof thumb === 'string') return thumb;
+      }
+    } catch {}
+  }
+
+  // 2. Wikimedia Commons (free high-res food photography)
+  try {
+    const wikiUrl =
+      `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=8` +
+      `&gsrsearch=${encodeURIComponent(cleanQ + ' food')}&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=960&format=json`;
+    const r = await fetch(wikiUrl, { headers, signal: AbortSignal.timeout(8000) });
+    if (r.ok) {
+      const d: any = await r.json();
+      const pages = Object.values(d?.query?.pages || {}) as any[];
+      const badName = /(logo|icon|map|flag|diagram|coat|seal|svg|portrait|sign|menu|packaging|nutrition|bottle|box|cartoon)/i;
+      for (const p of pages) {
+        const title = String(p?.title || '');
+        const info = p?.imageinfo?.[0];
+        if (!info || badName.test(title)) continue;
+        const mime = String(info.mime || '').toLowerCase();
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) continue;
+        if (info.width && info.width < 320) continue;
+        const candidate = info.thumburl || info.url;
+        if (candidate) return candidate;
+      }
+    }
+  } catch {}
+
+  // 3. Openverse (free photography fallback)
+  try {
+    const ovUrl = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(cleanQ + ' dish food')}&page_size=6&category=photograph`;
+    const r = await fetch(ovUrl, { headers, signal: AbortSignal.timeout(8000) });
+    if (r.ok) {
+      const d: any = await r.json();
+      for (const item of d?.results || []) {
+        const url = item?.url || item?.thumbnail;
+        if (url && typeof url === 'string' && !url.endsWith('.svg')) return url;
+      }
+    }
+  } catch {}
+
+  return null;
+}
+
+async function generateTagsAndPhotoQuery(recipe: any): Promise<{ tags: string[]; photoQuery: string }> {
+  const ingList = Array.isArray(recipe.ingredients)
+    ? recipe.ingredients.slice(0, 14).map((i: any) => i?.item || i?.originalString || '').filter(Boolean).join(', ')
+    : '';
+  const totalMins = (Number(recipe.prepTime) || 0) + (Number(recipe.cookTime) || 0);
+  const systemPrompt =
+    'You are Avery & Mpishi, culinary archivist for the Delbridge Family Kitchen. ' +
+    'Given a recipe, return ONLY valid JSON with two keys: ' +
+    '"tags" (array of 3 to 5 concise Title-Case tags chosen from meal type [Breakfast, Lunch, Dinner, Side, Snack, Dessert, Drink], ' +
+    'cuisine [American, African, Asian, Italian, Mexican, Southern, Caribbean, Mediterranean], ' +
+    'main [Chicken, Turkey, Beef, Pork, Seafood, Vegetarian, Beans, Pasta, Soup, Salad, Bread], ' +
+    'style [Quick, One-Pan, Slow Cooker, Comfort Food, Healthy, Kid-Friendly, Baked]) ' +
+    'and "photoQuery" (a clean 2 to 4 word English dish name for finding a food photograph, removing personal names or words like "final").';
+  const userPrompt =
+    `Title: ${recipe.title}\n` +
+    `Description: ${recipe.description || ''}\n` +
+    `Existing tags: ${(recipe.tags || []).join(', ')}\n` +
+    `Total time: ${totalMins} mins\n` +
+    `Ingredients: ${ingList}`;
+
+  try {
+    const localRes = await callLocalOllamaJson(systemPrompt, userPrompt);
+    const data = localRes.data || {};
+    const tags = Array.isArray(data.tags) ? data.tags.map((t: any) => String(t).trim()).filter(Boolean) : [];
+    const photoQuery = typeof data.photoQuery === 'string' && data.photoQuery.trim()
+      ? data.photoQuery.trim()
+      : cleanTitleForSearch(recipe.title || '');
+    return { tags, photoQuery };
+  } catch {
+    const ai = getAiClient();
+    if (ai) {
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: `${systemPrompt}\n\n${userPrompt}`,
+        config: { responseMimeType: 'application/json' },
+      });
+      const data = JSON.parse(extractJsonText(response.text || '{}'));
+      const tags = Array.isArray(data.tags) ? data.tags.map((t: any) => String(t).trim()).filter(Boolean) : [];
+      const photoQuery = typeof data.photoQuery === 'string' && data.photoQuery.trim()
+        ? data.photoQuery.trim()
+        : cleanTitleForSearch(recipe.title || '');
+      return { tags, photoQuery };
+    }
+    return { tags: [], photoQuery: cleanTitleForSearch(recipe.title || '') };
+  }
+}
+
+function mergeTags(existing: string[] = [], added: string[] = []): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of [...existing, ...added]) {
+    const t = String(raw || '').trim();
+    if (!t) continue;
+    const key = t.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(t);
+    }
+  }
+  return out.slice(0, 8);
+}
+
+app.get('/api/ai/enrich-status', (_req: Request, res: Response) => {
+  res.json(enrichJob);
+});
+
+app.post('/api/ai/enrich-stop', (_req: Request, res: Response) => {
+  if (enrichJob.running) enrichJob.stopRequested = true;
+  res.json({ ok: true, running: enrichJob.running });
+});
+
+app.post('/api/ai/enrich-recipe/:id', async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { autoTag = true, findPhoto = true, customQuery = '' } = req.body || {};
+    const db = readDb();
+    const idx = db.recipes.findIndex((r: any) => r.id === id);
+    if (idx === -1) return res.status(404).json({ error: 'Recipe not found' });
+
+    const recipe = db.recipes[idx];
+    let photoQuery = String(customQuery || '').trim();
+    let newTags = recipe.tags || [];
+
+    if (autoTag || !photoQuery) {
+      const aiMeta = await generateTagsAndPhotoQuery(recipe);
+      if (autoTag && aiMeta.tags.length > 0) {
+        newTags = mergeTags(recipe.tags || [], aiMeta.tags);
+      }
+      if (!photoQuery) photoQuery = aiMeta.photoQuery;
+    }
+
+    let newImageUrl = recipe.imageUrl;
+    let photoUpdated = false;
+    if (findPhoto) {
+      const remoteUrl = await searchFoodPhotoUrl(photoQuery || cleanTitleForSearch(recipe.title));
+      if (remoteUrl) {
+        const localUrl = await downloadImageToLocal(remoteUrl, recipe.id);
+        if (localUrl) {
+          newImageUrl = localUrl;
+          photoUpdated = true;
+        }
+      }
+    }
+
+    db.recipes[idx] = { ...recipe, tags: newTags, imageUrl: newImageUrl };
+    writeDb(db);
+    res.json({
+      ok: true,
+      recipe: db.recipes[idx],
+      photoQuery,
+      photoUpdated,
+      tagsCount: newTags.length,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to enrich recipe' });
+  }
+});
+
+app.post('/api/ai/enrich-cookbook', async (req: Request, res: Response) => {
+  if (enrichJob.running) {
+    return res.json({ started: false, message: 'Enrichment job is already running', job: enrichJob });
+  }
+
+  const { autoTag = true, findPhotos = true, overwritePhotos = false } = req.body || {};
+  const db = readDb();
+  const backupFile = createBackupSnapshot(db, 'pre_enrich');
+
+  enrichJob.running = true;
+  enrichJob.stopRequested = false;
+  enrichJob.total = db.recipes.length;
+  enrichJob.processed = 0;
+  enrichJob.taggedCount = 0;
+  enrichJob.photoCount = 0;
+  enrichJob.skippedCount = 0;
+  enrichJob.currentTitle = 'Starting...';
+  enrichJob.errors = [];
+  enrichJob.startedAt = new Date().toISOString();
+  enrichJob.lastFinishedAt = null;
+  enrichJob.backupFile = backupFile;
+
+  (async () => {
+    try {
+      const ids = db.recipes.map((r: any) => r.id);
+      for (const id of ids) {
+        if (enrichJob.stopRequested) break;
+        const liveDb = readDb();
+        const idx = liveDb.recipes.findIndex((r: any) => r.id === id);
+        if (idx === -1) {
+          enrichJob.processed += 1;
+          continue;
+        }
+        const recipe = liveDb.recipes[idx];
+        enrichJob.currentTitle = recipe.title || id;
+
+        const needsTags = autoTag && ((recipe.tags || []).length < 3);
+        const needsPhoto = findPhotos && (overwritePhotos || isPlaceholderImage(recipe.imageUrl));
+
+        if (!needsTags && !needsPhoto) {
+          enrichJob.skippedCount += 1;
+          enrichJob.processed += 1;
+          continue;
+        }
+
+        try {
+          let updatedTags = recipe.tags || [];
+          let photoQuery = cleanTitleForSearch(recipe.title || '');
+
+          if (needsTags || needsPhoto) {
+            const aiMeta = await generateTagsAndPhotoQuery(recipe);
+            if (needsTags && aiMeta.tags.length > 0) {
+              updatedTags = mergeTags(recipe.tags || [], aiMeta.tags);
+              if (updatedTags.length > (recipe.tags || []).length) {
+                enrichJob.taggedCount += 1;
+              }
+            }
+            if (aiMeta.photoQuery) photoQuery = aiMeta.photoQuery;
+          }
+
+          let updatedImageUrl = recipe.imageUrl;
+          if (needsPhoto) {
+            const remoteUrl = await searchFoodPhotoUrl(photoQuery);
+            if (remoteUrl) {
+              const localUrl = await downloadImageToLocal(remoteUrl, recipe.id);
+              if (localUrl) {
+                updatedImageUrl = localUrl;
+                enrichJob.photoCount += 1;
+              }
+            }
+          }
+
+          liveDb.recipes[idx] = {
+            ...recipe,
+            tags: updatedTags,
+            imageUrl: updatedImageUrl,
+          };
+          writeDb(liveDb);
+        } catch (itemErr: any) {
+          enrichJob.errors.push(`${recipe.title}: ${itemErr?.message || 'error'}`.slice(0, 120));
+          if (enrichJob.errors.length > 20) enrichJob.errors.shift();
+        }
+
+        enrichJob.processed += 1;
+      }
+    } finally {
+      enrichJob.running = false;
+      enrichJob.currentTitle = enrichJob.stopRequested ? 'Stopped' : 'Complete';
+      enrichJob.lastFinishedAt = new Date().toISOString();
+    }
+  })();
+
+  res.json({ started: true, job: enrichJob });
+});
+
+// -------------------------------------------------------------------
 // VITE OR STATIC FRONTEND INTEGRATION
 // -------------------------------------------------------------------
 async function startServer() {
