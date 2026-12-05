@@ -8,6 +8,7 @@ import {
 
 import { Recipe, ViewMode, WeeklyPlan, BackupData, UserProfile } from './types';
 import * as storage from './services/storageService';
+import { getMpishiAiStatus, MpishiAiStatus } from './services/geminiService';
 
 import RecipeCard from './components/RecipeCard';
 import RecipeView from './components/RecipeView';
@@ -52,6 +53,7 @@ const App: React.FC = () => {
   const [recommendedIds, setRecommendedIds] = useState<string[] | null>(null);
 
   const [apiKeyMissing, setApiKeyMissing] = useState(false);
+  const [aiStatus, setAiStatus] = useState<MpishiAiStatus | null>(null);
 
   // Initialize
   useEffect(() => {
@@ -90,6 +92,17 @@ const App: React.FC = () => {
         }
       } catch (_) {
         setIsServerConnected(false);
+      }
+
+      // Check Local Avery / Ollama AI status
+      try {
+        const status = await getMpishiAiStatus();
+        if (status) {
+          setAiStatus(status);
+          setApiKeyMissing(!status.online);
+        }
+      } catch (_) {
+        // Non-fatal
       }
 
       // Check for Shared Shopping List URL Param
@@ -377,59 +390,62 @@ const App: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#fafaf9] flex flex-col font-sans">
+    <div className="min-h-screen bg-[#F6F2EA] text-[#1C1915] flex flex-col font-sans">
       
-      {/* Top Navigation */}
-      <header className="bg-white border-b border-[#e7e5e4] sticky top-0 z-30 shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-4">
+      {/* Top Navigation — Delbridge Organic Precision × Mpishi */}
+      <header className="bg-[#FDFBF7]/95 backdrop-blur-sm border-b border-[#D8CFC0] sticky top-0 z-30">
+        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
           <div 
-            className="flex items-center gap-3 cursor-pointer flex-shrink-0 group" 
+            className="flex items-center gap-2.5 cursor-pointer flex-shrink-0 group" 
             onClick={() => { setViewMode(ViewMode.LIST); setSelectedRecipeId(null); clearRecommendations(); setActiveFilter('ALL'); }}
           >
-            <div className="bg-chef-50 p-1.5 rounded-lg group-hover:bg-chef-100 transition-colors">
+            <div className="bg-[#F6F2EA] border border-[#D8CFC0] p-1 rounded-xl group-hover:border-[#C4622D]/60 transition-colors">
               <BrandLogo />
             </div>
-            <h1 className="text-xl font-bold text-gray-800 hidden md:block tracking-tight group-hover:text-chef-700 transition-colors">Mpishi Cooking</h1>
+            <div className="hidden md:block leading-tight">
+              <h1 className="font-display text-lg font-semibold text-[#1C1915] tracking-tight group-hover:text-[#1D3B2A] transition-colors">Mpishi</h1>
+              <p className="text-[11px] text-[#5C564E] font-medium">Delbridge Kitchen • Nut-Free</p>
+            </div>
           </div>
 
-          <div className="flex items-center bg-[#f5f5f4] rounded-lg p-1 gap-1 overflow-x-auto no-scrollbar">
+          <div className="flex items-center bg-[#EDE6D8] border border-[#D8CFC0]/80 rounded-xl p-1 gap-0.5 sm:gap-1 overflow-x-auto no-scrollbar shrink-0">
              <button 
                 onClick={() => setViewMode(ViewMode.LIST)}
-                className={`p-2 rounded-md transition-all flex items-center gap-2 text-sm font-medium whitespace-nowrap ${viewMode === ViewMode.LIST ? 'bg-white shadow text-chef-700' : 'text-gray-500 hover:text-gray-700'}`}
+                className={`px-2 sm:px-3 py-1.5 rounded-lg transition-all flex items-center gap-2 text-sm font-medium whitespace-nowrap ${viewMode === ViewMode.LIST ? 'bg-[#1D3B2A] text-[#FDFBF7] shadow-sm' : 'text-[#5C564E] hover:text-[#1C1915]'}`}
              >
                 <LayoutGrid className="w-4 h-4" />
                 <span className="hidden sm:inline">Recipes</span>
              </button>
              <button 
                 onClick={() => setViewMode(ViewMode.PLANNER)}
-                className={`p-2 rounded-md transition-all flex items-center gap-2 text-sm font-medium whitespace-nowrap ${viewMode === ViewMode.PLANNER || viewMode === ViewMode.SHOPPING_LIST ? 'bg-white shadow text-chef-700' : 'text-gray-500 hover:text-gray-700'}`}
+                className={`px-2 sm:px-3 py-1.5 rounded-lg transition-all flex items-center gap-2 text-sm font-medium whitespace-nowrap ${viewMode === ViewMode.PLANNER || viewMode === ViewMode.SHOPPING_LIST ? 'bg-[#1D3B2A] text-[#FDFBF7] shadow-sm' : 'text-[#5C564E] hover:text-[#1C1915]'}`}
              >
                 <Calendar className="w-4 h-4" />
                 <span className="hidden sm:inline">Planner</span>
              </button>
              <button 
                 onClick={() => setViewMode(ViewMode.INVENTORY)}
-                className={`p-2 rounded-md transition-all flex items-center gap-2 text-sm font-medium whitespace-nowrap ${viewMode === ViewMode.INVENTORY ? 'bg-white shadow text-chef-700' : 'text-gray-500 hover:text-gray-700'}`}
+                className={`px-2 sm:px-3 py-1.5 rounded-lg transition-all flex items-center gap-2 text-sm font-medium whitespace-nowrap ${viewMode === ViewMode.INVENTORY ? 'bg-[#1D3B2A] text-[#FDFBF7] shadow-sm' : 'text-[#5C564E] hover:text-[#1C1915]'}`}
              >
                 <Refrigerator className="w-4 h-4" />
                 <span className="hidden sm:inline">Inventory</span>
              </button>
           </div>
 
-          <div className="flex-1 max-w-sm mx-2 hidden md:block">
+          <div className="flex-1 max-w-xs mx-2 hidden md:block">
              <div className="relative group">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 group-focus-within:text-chef-500 transition-colors" />
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#5C564E] group-focus-within:text-[#1D3B2A] transition-colors" />
                 <input 
                   type="text" 
                   placeholder="Search recipes..." 
-                  className="w-full bg-[#f5f5f4] border-transparent focus:bg-white border border-[#e7e5e4] focus:border-chef-500 rounded-full py-2 pl-10 pr-10 outline-none transition-all text-sm"
+                  className="w-full bg-[#F6F2EA] focus:bg-[#FDFBF7] border border-[#D8CFC0] focus:border-[#1D3B2A] rounded-full py-1.5 pl-9 pr-9 outline-none transition-all text-sm placeholder:text-[#5C564E]/70"
                   value={searchQuery}
                   onChange={(e) => { setSearchQuery(e.target.value); if(recommendedIds) clearRecommendations(); }}
                 />
                 <button 
                    onClick={() => setShowRecommendationModal(true)}
-                   className="absolute right-2 top-1/2 -translate-y-1/2 text-chef-500 hover:text-chef-600 p-1 hover:bg-chef-50 rounded-full transition-colors"
-                   title="Ask Mpishi for a Recommendation"
+                   className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[#C4622D] hover:text-[#A54E20] p-1 hover:bg-[#FDF6F0] rounded-full transition-colors"
+                   title="Ask Avery & Mpishi for a Recommendation"
                 >
                   <Sparkles className="w-4 h-4" />
                 </button>
@@ -437,14 +453,31 @@ const App: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2">
+            {/* Local Avery AI Status Indicator */}
+            <button
+              type="button"
+              onClick={() => setShowSettingsModal(true)}
+              className={`hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
+                aiStatus?.online
+                  ? 'bg-[#1D3B2A]/8 border-[#1D3B2A]/25 text-[#1D3B2A] hover:bg-[#1D3B2A]/15'
+                  : 'bg-[#FDF6F0] border-[#EED1BC] text-[#A54E20] hover:bg-[#F8E8DC]'
+              }`}
+              title="Click to configure Local Avery / Ollama AI connection"
+            >
+              <span className={`w-2 h-2 rounded-full ${aiStatus?.online ? 'bg-[#2D6A4F]' : 'bg-[#C4622D]'}`}></span>
+              <span className="font-mono text-[11px]">
+                {aiStatus?.online ? `Avery • ${aiStatus.ollamaModel}` : 'Avery Offline'}
+              </span>
+            </button>
+
             {/* LXC Storage Status Indicator */}
             <div 
               onClick={() => setShowAdminModal(true)}
-              className="hidden lg:flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border bg-stone-50 border-stone-200 cursor-pointer hover:bg-stone-100 transition-colors"
+              className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border bg-[#F6F2EA] border-[#D8CFC0] cursor-pointer hover:bg-[#EDE6D8] transition-colors"
               title="Click to view Storage Container & LXC details"
             >
-              <span className={`w-2 h-2 rounded-full ${isServerConnected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'}`}></span>
-              <span className="text-stone-600 font-mono text-[11px]">
+              <span className={`w-2 h-2 rounded-full ${isServerConnected ? 'bg-[#2D6A4F]' : 'bg-[#C4622D]'}`}></span>
+              <span className="text-[#5C564E] font-mono text-[11px]">
                 {isServerConnected ? 'LXC Synced' : 'Offline Cache'}
               </span>
             </div>
@@ -452,26 +485,26 @@ const App: React.FC = () => {
             {/* Self-Host Admin Console Trigger */}
             <button 
               onClick={() => setShowAdminModal(true)}
-              className="p-2 text-stone-600 hover:text-chef-600 hover:bg-stone-100 rounded-full transition-colors relative"
+              className="hidden sm:inline-flex p-2 text-[#5C564E] hover:text-[#1D3B2A] hover:bg-[#EDE6D8] rounded-full transition-colors relative"
               title="Storage Container & 2-User Admin Console"
             >
-              <Server className="w-5 h-5 text-chef-600" />
+              <Server className="w-4 h-4" />
             </button>
 
             {/* Active Chef Profile */}
             {currentUser && (
               <button
                 onClick={() => setShowAdminModal(true)}
-                className="flex items-center gap-1.5 p-1 pr-2 rounded-full hover:bg-stone-100 transition-colors border border-stone-200"
+                className="flex items-center gap-1.5 p-1 md:pr-2.5 rounded-full hover:bg-[#EDE6D8] transition-colors border border-[#D8CFC0] bg-[#FDFBF7]"
                 title={`Active: ${currentUser.name} (${currentUser.role}). Click to switch or edit.`}
               >
                 <div 
-                  className="w-7 h-7 rounded-full flex items-center justify-center text-white font-bold text-xs shadow-sm"
-                  style={{ backgroundColor: currentUser.avatarColor || '#ea580c' }}
+                  className="w-6 h-6 rounded-full flex items-center justify-center text-white font-bold text-xs"
+                  style={{ backgroundColor: currentUser.avatarColor || '#C4622D' }}
                 >
                   {currentUser.name.charAt(0).toUpperCase()}
                 </div>
-                <span className="text-xs font-bold text-stone-700 hidden md:inline">
+                <span className="text-xs font-semibold text-[#1C1915] hidden md:inline">
                   {currentUser.name.split(' ')[0]}
                 </span>
               </button>
@@ -479,21 +512,21 @@ const App: React.FC = () => {
 
             <button 
               onClick={() => setShowSettingsModal(true)}
-              className="p-2 text-gray-500 hover:bg-gray-100 rounded-full transition-colors"
-              title="Data Export & CSV Import Wizard"
+              className="p-2 text-[#5C564E] hover:text-[#1C1915] hover:bg-[#EDE6D8] rounded-full transition-colors"
+              title="Settings, Local Avery AI & Data Export"
             >
-              <SettingsIcon className="w-5 h-5" />
+              <SettingsIcon className="w-4 h-4" />
             </button>
             <button 
               onClick={handleLogout}
-              className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-full transition-colors"
+              className="p-2 text-[#5C564E] hover:text-red-600 hover:bg-red-50 rounded-full transition-colors"
               title="Sign Out"
             >
-              <LogOut className="w-5 h-5" />
+              <LogOut className="w-4 h-4" />
             </button>
             <button 
               onClick={() => setShowImportModal(true)}
-              className="bg-chef-600 hover:bg-chef-700 text-white px-4 py-2 rounded-full font-medium flex items-center gap-2 transition-all shadow-lg shadow-chef-200 hover:scale-105"
+              className="bg-[#C4622D] hover:bg-[#A54E20] text-[#FDFBF7] px-3.5 py-2 rounded-full text-sm font-semibold flex items-center gap-1.5 transition-all shadow-sm"
             >
               <Plus className="w-4 h-4" />
               <span className="hidden sm:inline">Add</span>
@@ -506,9 +539,17 @@ const App: React.FC = () => {
       <main className="flex-1 max-w-7xl mx-auto w-full p-4 md:p-6">
         
         {apiKeyMissing && (
-           <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl mb-6 flex items-center gap-3">
-             <ExternalLink className="w-5 h-5" />
-             <p><strong>API Key Missing:</strong> The <code>process.env.API_KEY</code> is not set. AI features (Import, Modify, Recommend) will not work.</p>
+           <div className="bg-[#FDF6F0] border border-[#EED1BC] text-[#853D18] px-4 py-3 rounded-xl mb-6 flex items-center justify-between gap-3">
+             <div className="flex items-center gap-3 text-sm">
+               <ExternalLink className="w-4 h-4 shrink-0 text-[#C4622D]" />
+               <p><strong>Local Avery AI Offline:</strong> Could not reach Ollama at <code className="font-mono text-xs bg-[#FDFBF7] px-1.5 py-0.5 rounded border border-[#D8CFC0]">{aiStatus?.ollamaUrl || 'http://127.0.0.1:11434'}</code>. Start Ollama or update the Tailscale URL in Settings.</p>
+             </div>
+             <button
+               onClick={() => setShowSettingsModal(true)}
+               className="px-3 py-1.5 bg-[#1D3B2A] text-[#FDFBF7] rounded-lg text-xs font-semibold shrink-0 hover:bg-[#2D6A4F] transition-colors"
+             >
+               Configure AI
+             </button>
            </div>
         )}
 
@@ -524,40 +565,40 @@ const App: React.FC = () => {
             )}
 
             <div className="flex flex-col md:flex-row items-start md:items-center justify-between mb-6 gap-4">
-              <h2 className="text-2xl font-bold text-gray-800 flex items-center gap-2 whitespace-nowrap">
+              <h2 className="font-display text-2xl font-semibold text-[#1C1915] flex items-center gap-2 whitespace-nowrap">
                 {recommendedIds ? (
                    <>
-                     <Sparkles className="w-6 h-6 text-chef-500" />
-                     Mpishi's Picks
+                     <Sparkles className="w-5 h-5 text-[#C4622D]" />
+                     Avery &amp; Mpishi&apos;s Picks
                    </>
                 ) : (
-                   'My Cookbook'
+                   'Family cookbook'
                 )}
-                <span className="text-gray-400 font-normal text-lg ml-2">({filteredRecipes.length})</span>
+                <span className="text-[#5C564E] font-sans font-normal text-base ml-1 tabular-nums">({filteredRecipes.length})</span>
               </h2>
 
               <div className="w-full md:w-auto overflow-x-auto pb-2 md:pb-0 no-scrollbar">
                  <div className="flex items-center gap-2">
                     <button 
                       onClick={() => setActiveFilter('ALL')}
-                      className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors border ${activeFilter === 'ALL' ? 'bg-chef-600 text-white border-chef-600' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}
+                      className={`px-3.5 py-1.5 rounded-full text-sm font-medium transition-colors border ${activeFilter === 'ALL' ? 'bg-[#1D3B2A] text-[#FDFBF7] border-[#1D3B2A]' : 'bg-[#FDFBF7] text-[#5C564E] border-[#D8CFC0] hover:bg-[#EDE6D8]'}`}
                     >
                       All
                     </button>
                     <button 
                       onClick={() => setActiveFilter('FAVORITES')}
-                      className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors border flex items-center gap-1.5 ${activeFilter === 'FAVORITES' ? 'bg-red-500 text-white border-red-500' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}
+                      className={`px-3.5 py-1.5 rounded-full text-sm font-medium transition-colors border flex items-center gap-1.5 ${activeFilter === 'FAVORITES' ? 'bg-[#C4622D] text-[#FDFBF7] border-[#C4622D]' : 'bg-[#FDFBF7] text-[#5C564E] border-[#D8CFC0] hover:bg-[#EDE6D8]'}`}
                     >
                       <Heart className={`w-3 h-3 ${activeFilter === 'FAVORITES' ? 'fill-current' : ''}`} />
                       Favorites
                     </button>
-                    <div className="w-px h-6 bg-gray-200 mx-1"></div>
+                    <div className="w-px h-5 bg-[#D8CFC0] mx-1"></div>
                     
                     {visibleTags.map(tag => (
                        <button
                          key={tag}
                          onClick={() => setActiveFilter(tag === activeFilter ? 'ALL' : tag)}
-                         className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors border whitespace-nowrap ${activeFilter === tag ? 'bg-chef-100 text-chef-800 border-chef-200' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}
+                         className={`px-3.5 py-1.5 rounded-full text-sm font-medium transition-colors border whitespace-nowrap ${activeFilter === tag ? 'bg-[#FDF6F0] text-[#853D18] border-[#C4622D]' : 'bg-[#FDFBF7] text-[#5C564E] border-[#D8CFC0] hover:bg-[#EDE6D8]'}`}
                        >
                          {tag}
                        </button>
@@ -678,6 +719,10 @@ const App: React.FC = () => {
           weeklyPlan={weeklyPlan}
           onImportData={handleImportData}
           onReset={handleClearData}
+          onAiStatusUpdated={(status) => {
+            setAiStatus(status);
+            setApiKeyMissing(!status.online);
+          }}
         />
       )}
 

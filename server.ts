@@ -491,7 +491,136 @@ app.post('/api/storage/upload-image', (req: Request, res: Response) => {
   }
 });
 
-// 5. Server-side Gemini AI Integration (keeps API key secure on server)
+// 5. Hybrid Local Avery / Ollama + Optional Gemini AI Integration
+const AI_CONFIG_FILE = path.join(DATA_DIR, 'ai_config.json');
+
+interface MpishiAiConfig {
+  ollamaUrl: string;
+  ollamaModel: string;
+  ollamaVisionModel: string;
+  averyServiceUrl: string;
+  preferLocal: boolean;
+}
+
+function loadAiConfig(): MpishiAiConfig {
+  const defaults: MpishiAiConfig = {
+    ollamaUrl: (process.env.OLLAMA_BASE_URL || process.env.AVERY_OLLAMA_URL || 'http://127.0.0.1:11434').replace(/\/+$/, ''),
+    ollamaModel: process.env.OLLAMA_MODEL || 'qwen2.5:7b',
+    ollamaVisionModel: process.env.OLLAMA_VISION_MODEL || 'gemma3:4b',
+    averyServiceUrl: (process.env.AVERY_SERVICE_URL || '').replace(/\/+$/, ''),
+    preferLocal: true,
+  };
+  try {
+    if (fs.existsSync(AI_CONFIG_FILE)) {
+      const saved = JSON.parse(fs.readFileSync(AI_CONFIG_FILE, 'utf-8'));
+      return {
+        ollamaUrl: String(saved.ollamaUrl || defaults.ollamaUrl).replace(/\/+$/, ''),
+        ollamaModel: String(saved.ollamaModel || defaults.ollamaModel),
+        ollamaVisionModel: String(saved.ollamaVisionModel || defaults.ollamaVisionModel),
+        averyServiceUrl: String(saved.averyServiceUrl || defaults.averyServiceUrl).replace(/\/+$/, ''),
+        preferLocal: saved.preferLocal !== false,
+      };
+    }
+  } catch (_) {}
+  return defaults;
+}
+
+function saveAiConfig(updates: Partial<MpishiAiConfig>): MpishiAiConfig {
+  const cur = loadAiConfig();
+  const next: MpishiAiConfig = {
+    ollamaUrl: updates.ollamaUrl !== undefined ? String(updates.ollamaUrl).trim().replace(/\/+$/, '') : cur.ollamaUrl,
+    ollamaModel: updates.ollamaModel ? String(updates.ollamaModel).trim() : cur.ollamaModel,
+    ollamaVisionModel: updates.ollamaVisionModel ? String(updates.ollamaVisionModel).trim() : cur.ollamaVisionModel,
+    averyServiceUrl: updates.averyServiceUrl !== undefined ? String(updates.averyServiceUrl).trim().replace(/\/+$/, '') : cur.averyServiceUrl,
+    preferLocal: updates.preferLocal !== undefined ? Boolean(updates.preferLocal) : cur.preferLocal,
+  };
+  fs.writeFileSync(AI_CONFIG_FILE, JSON.stringify(next, null, 2), 'utf-8');
+  return next;
+}
+
+function extractJsonText(raw: string): any {
+  const cleaned = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  try {
+    return JSON.parse(cleaned);
+  } catch (_) {
+    const match = cleaned.match(/(\{[\s\S]*\}|\[[\s\S]*\])/);
+    if (match) return JSON.parse(match[0]);
+    throw new Error('AI returned non-JSON output');
+  }
+}
+
+async function probeOllama(ollamaUrl: string): Promise<{ online: boolean; models: string[]; error?: string }> {
+  if (!ollamaUrl) return { online: false, models: [], error: 'No Ollama URL configured' };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 2500);
+  try {
+    const r = await fetch(`${ollamaUrl}/api/tags`, { signal: ctrl.signal });
+    if (!r.ok) return { online: false, models: [], error: `HTTP ${r.status}` };
+    const data: any = await r.json();
+    const models = Array.isArray(data?.models) ? data.models.map((m: any) => String(m.name || '')).filter(Boolean) : [];
+    return { online: true, models };
+  } catch (err: any) {
+    return { online: false, models: [], error: err?.message || 'Unreachable' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function callLocalOllamaJson(
+  systemPrompt: string,
+  userPrompt: string,
+  imageBase64?: string
+): Promise<{ data: any; model: string; provider: string }> {
+  const cfg = loadAiConfig();
+  const probe = await probeOllama(cfg.ollamaUrl);
+  if (!probe.online) {
+    throw new Error(`Local Avery/Ollama unreachable at ${cfg.ollamaUrl} (${probe.error || 'offline'})`);
+  }
+
+  let targetModel = imageBase64 ? cfg.ollamaVisionModel : cfg.ollamaModel;
+  if (probe.models.length > 0 && !probe.models.includes(targetModel)) {
+    const prefix = targetModel.split(':')[0];
+    const match = probe.models.find(m => m.startsWith(prefix)) || probe.models[0];
+    targetModel = match;
+  }
+
+  const userMsg: any = { role: 'user', content: userPrompt };
+  if (imageBase64) {
+    const cleanB64 = imageBase64.includes(',') ? imageBase64.split(',')[1] : imageBase64;
+    userMsg.images = [cleanB64];
+  }
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 90000);
+  try {
+    const r = await fetch(`${cfg.ollamaUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: ctrl.signal,
+      body: JSON.stringify({
+        model: targetModel,
+        stream: false,
+        format: 'json',
+        keep_alive: '15m',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          userMsg,
+        ],
+        options: { temperature: 0.25 },
+      }),
+    });
+    if (!r.ok) {
+      const errTxt = await r.text();
+      throw new Error(`Ollama HTTP ${r.status}: ${errTxt.slice(0, 200)}`);
+    }
+    const payload: any = await r.json();
+    const content = payload?.message?.content || '';
+    return { data: extractJsonText(content), model: targetModel, provider: 'avery-ollama' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const recipeSchema: Schema = {
   type: Type.OBJECT,
   properties: {
@@ -523,42 +652,83 @@ const recipeSchema: Schema = {
 
 function getAiClient() {
   const key = process.env.GEMINI_API_KEY || process.env.API_KEY;
-  if (!key) throw new Error('GEMINI_API_KEY is not configured on the server');
+  if (!key) return null;
   return new GoogleGenAI({ apiKey: key });
 }
+
+app.get('/api/ai/status', async (_req: Request, res: Response) => {
+  const cfg = loadAiConfig();
+  const ol = await probeOllama(cfg.ollamaUrl);
+  const geminiReady = Boolean(process.env.GEMINI_API_KEY || process.env.API_KEY);
+  res.json({
+    online: ol.online || geminiReady,
+    provider: ol.online ? 'avery-ollama' : (geminiReady ? 'gemini' : 'offline'),
+    ollamaOnline: ol.online,
+    ollamaUrl: cfg.ollamaUrl,
+    ollamaModel: cfg.ollamaModel,
+    ollamaVisionModel: cfg.ollamaVisionModel,
+    availableModels: ol.models,
+    geminiReady,
+    error: ol.online || geminiReady ? '' : (ol.error || 'No local Ollama or Gemini key configured'),
+  });
+});
+
+app.post('/api/ai/config', async (req: Request, res: Response) => {
+  try {
+    const saved = saveAiConfig(req.body || {});
+    const ol = await probeOllama(saved.ollamaUrl);
+    const geminiReady = Boolean(process.env.GEMINI_API_KEY || process.env.API_KEY);
+    res.json({
+      ok: true,
+      online: ol.online || geminiReady,
+      provider: ol.online ? 'avery-ollama' : (geminiReady ? 'gemini' : 'offline'),
+      ollamaOnline: ol.online,
+      ollamaUrl: saved.ollamaUrl,
+      ollamaModel: saved.ollamaModel,
+      ollamaVisionModel: saved.ollamaVisionModel,
+      availableModels: ol.models,
+      geminiReady,
+      error: ol.online || geminiReady ? '' : (ol.error || 'Ollama unreachable'),
+    });
+  } catch (err: any) {
+    res.status(400).json({ ok: false, error: err?.message || 'Failed to save AI config' });
+  }
+});
 
 app.post('/api/ai/parse', async (req: Request, res: Response) => {
   try {
     const { text, imageBase64 } = req.body;
-    const ai = getAiClient();
+    const systemPrompt =
+      'You are Avery & Mpishi, culinary assistant for the Delbridge Family Kitchen (100% nut-free SunButter household). ' +
+      'Extract a structured recipe and return ONLY valid JSON with keys: ' +
+      'title (string), description (string), prepTime (number), cookTime (number), servings (number), calories (number), ' +
+      'tags (string[]), imageUrl (string), ingredients ([{item, amount, unit, originalString}]), instructions (string[]).';
+    const userPrompt = `Parse this recipe input into the exact JSON schema:\n"${text || ''}"`;
 
-    const parts: any[] = [];
-    if (imageBase64) {
-      const cleanBase64 = imageBase64.split(',')[1] || imageBase64;
-      parts.push({
-        inlineData: {
-          mimeType: 'image/jpeg',
-          data: cleanBase64
-        }
-      });
-    }
-
-    parts.push({
-      text: `You are Mpishi, an expert culinary assistant. Parse this input into a clean, complete recipe JSON matching the schema.\nInput: "${text || ''}"`
-    });
-
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: { parts },
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: recipeSchema,
-        systemInstruction: 'You are a precise data extractor. Always return JSON matching the schema.'
+    // 1. Try Local Avery / Ollama first (supports both text and vision via gemma3)
+    try {
+      const localRes = await callLocalOllamaJson(systemPrompt, userPrompt, imageBase64);
+      if (localRes.data && (!localRes.data.imageUrl || String(localRes.data.imageUrl).includes('example.com'))) {
+        localRes.data.imageUrl = '';
       }
-    });
-
-    if (!response.text) throw new Error('No AI response received');
-    res.json(JSON.parse(response.text));
+      return res.json(localRes.data);
+    } catch (localErr: any) {
+      const ai = getAiClient();
+      if (!ai) throw localErr;
+      const parts: any[] = [];
+      if (imageBase64) {
+        const cleanBase64 = imageBase64.split(',')[1] || imageBase64;
+        parts.push({ inlineData: { mimeType: 'image/jpeg', data: cleanBase64 } });
+      }
+      parts.push({ text: userPrompt });
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: { parts },
+        config: { responseMimeType: 'application/json', responseSchema: recipeSchema, systemInstruction: systemPrompt }
+      });
+      if (!response.text) throw new Error('No AI response received');
+      return res.json(JSON.parse(response.text));
+    }
   } catch (err: any) {
     console.error('AI Parse error:', err);
     res.status(500).json({ error: err.message || 'AI parsing failed' });
@@ -568,27 +738,25 @@ app.post('/api/ai/parse', async (req: Request, res: Response) => {
 app.post('/api/ai/modify', async (req: Request, res: Response) => {
   try {
     const { recipe, request } = req.body;
-    const ai = getAiClient();
+    const systemPrompt =
+      'You are Avery & Mpishi, culinary assistant for the Delbridge Family Kitchen (strictly 100% nut-free; use SunButter instead of peanuts/tree nuts). ' +
+      'Return ONLY the full updated recipe JSON with keys: title, description, prepTime, cookTime, servings, calories, tags, imageUrl, ingredients ([{item, amount, unit, originalString}]), instructions (string[]).';
+    const userPrompt = `Original Recipe:\n${JSON.stringify(recipe)}\n\nUser Request: "${request}"\nReturn the full modified recipe JSON preserving imageUrl unless asked otherwise.`;
 
-    const prompt = `
-      Modify this recipe JSON according to the user request.
-      Original Recipe: ${JSON.stringify(recipe)}
-      User Request: "${request}"
-      Return the full modified recipe matching the exact schema.
-    `;
-
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: recipeSchema,
-        systemInstruction: 'You are Mpishi, culinary expert. Adapt recipes accurately.'
-      }
-    });
-
-    if (!response.text) throw new Error('No AI response received');
-    res.json(JSON.parse(response.text));
+    try {
+      const localRes = await callLocalOllamaJson(systemPrompt, userPrompt);
+      return res.json(localRes.data);
+    } catch (localErr: any) {
+      const ai = getAiClient();
+      if (!ai) throw localErr;
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: userPrompt,
+        config: { responseMimeType: 'application/json', responseSchema: recipeSchema, systemInstruction: systemPrompt }
+      });
+      if (!response.text) throw new Error('No AI response received');
+      return res.json(JSON.parse(response.text));
+    }
   } catch (err: any) {
     console.error('AI Modify error:', err);
     res.status(500).json({ error: err.message || 'AI modify failed' });
@@ -598,8 +766,6 @@ app.post('/api/ai/modify', async (req: Request, res: Response) => {
 app.post('/api/ai/suggest', async (req: Request, res: Response) => {
   try {
     const { recipes, query, inventory } = req.body;
-    const ai = getAiClient();
-
     const recipeIndex = (recipes || []).map((r: any) => ({
       id: r.id,
       title: r.title,
@@ -607,27 +773,37 @@ app.post('/api/ai/suggest', async (req: Request, res: Response) => {
       ingredients: (r.ingredients || []).map((i: any) => i.item)
     }));
 
-    let prompt = `
-      User Query: "${query}"
-      Available Recipes: ${JSON.stringify(recipeIndex)}
-      ${inventory?.length ? `Available Inventory: ${JSON.stringify(inventory)}` : ''}
-      Return a JSON array of strings containing the 'id' of matching recipes.
-    `;
+    const systemPrompt =
+      'You are Avery & Mpishi for the Delbridge Family Kitchen (100% nut-free SunButter household). ' +
+      'Return ONLY a JSON object {"ids": ["recipe-id-1", "recipe-id-2"]} containing the matching recipe IDs ranked best first.';
+    const userPrompt =
+      `User Query: "${query}"\n` +
+      `Available Recipes: ${JSON.stringify(recipeIndex)}\n` +
+      (inventory?.length ? `Kitchen Inventory (prioritize recipes using these): ${JSON.stringify(inventory)}\n` : '') +
+      'Return {"ids": [...]} with the best matching recipe IDs.';
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.ARRAY,
-          items: { type: Type.STRING }
+    try {
+      const localRes = await callLocalOllamaJson(systemPrompt, userPrompt);
+      const ids = Array.isArray(localRes.data)
+        ? localRes.data
+        : Array.isArray(localRes.data?.ids)
+        ? localRes.data.ids
+        : [];
+      return res.json(ids);
+    } catch (localErr: any) {
+      const ai = getAiClient();
+      if (!ai) throw localErr;
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: userPrompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: { type: Type.ARRAY, items: { type: Type.STRING } }
         }
-      }
-    });
-
-    if (!response.text) return res.json([]);
-    res.json(JSON.parse(response.text));
+      });
+      if (!response.text) return res.json([]);
+      return res.json(JSON.parse(response.text));
+    }
   } catch (err: any) {
     console.error('AI Suggest error:', err);
     res.status(500).json({ error: err.message || 'AI suggest failed' });
@@ -651,7 +827,7 @@ async function startServer() {
   } else {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
-    app.get('*', (req: Request, res: Response) => {
+    app.use((_req: Request, res: Response) => {
       res.sendFile(path.resolve(distPath, 'index.html'));
     });
     console.log(`[Production Mode] Serving static dist from ${distPath}`);

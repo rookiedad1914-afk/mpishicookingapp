@@ -52,26 +52,26 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin }) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#fafaf9] flex flex-col items-center justify-center p-4">
+    <div className="min-h-screen bg-[#F6F2EA] flex flex-col items-center justify-center p-4">
       <div className="max-w-md w-full">
         
         {/* Logo Section */}
         <div className="text-center mb-8 animate-in fade-in zoom-in duration-500">
-          <div className="bg-chef-50 w-28 h-28 rounded-3xl flex items-center justify-center mx-auto mb-5 shadow-xl shadow-chef-100 rotate-2 border border-chef-100">
+          <div className="bg-[#FDFBF7] w-24 h-24 rounded-3xl flex items-center justify-center mx-auto mb-4 shadow-sm border border-[#D8CFC0]">
             <BrandLogo size="large" />
           </div>
-          <h1 className="text-3xl sm:text-4xl font-black text-gray-900 tracking-tight mb-1">Sous Chef AI</h1>
-          <p className="text-gray-500 text-sm">Self-Hosted Kitchen Companion</p>
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#1C1915] tracking-tight mb-1">Mpishi Kitchen</h1>
+          <p className="text-[#5C564E] text-sm">Delbridge Family Cookbook • Powered by Local Avery AI</p>
         </div>
 
         {/* Login Card */}
-        <div className="bg-white rounded-3xl shadow-xl border border-gray-100 overflow-hidden">
+        <div className="bg-[#FDFBF7] rounded-3xl shadow-sm border border-[#D8CFC0] overflow-hidden">
           <div className="p-6 sm:p-8">
-            <h2 className="text-xl font-bold text-gray-800 mb-1 text-center">
-              Kitchen Sign In
+            <h2 className="font-display text-xl font-semibold text-[#1C1915] mb-1 text-center">
+              Kitchen sign in
             </h2>
-            <p className="text-gray-500 text-center mb-6 text-xs">
-              Select your chef profile to unlock your cookbook
+            <p className="text-[#5C564E] text-center mb-6 text-xs">
+              Select your chef profile to unlock the family cookbook
             </p>
 
             {/* 2-User Switcher Buttons */}
@@ -84,21 +84,21 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin }) => {
                       key={u.id}
                       type="button"
                       onClick={() => handleSelectUser(u)}
-                      className={`p-3 rounded-2xl border-2 text-left transition-all flex items-center gap-3 ${
+                      className={`p-3 rounded-2xl border text-left transition-all flex items-center gap-3 ${
                         isChosen
-                          ? 'border-chef-600 bg-chef-50/70 shadow-sm'
-                          : 'border-gray-200 bg-gray-50/50 hover:bg-gray-100'
+                          ? 'border-[#1D3B2A] bg-[#1D3B2A]/5 shadow-sm'
+                          : 'border-[#D8CFC0] bg-[#F6F2EA]/60 hover:bg-[#EDE6D8]'
                       }`}
                     >
                       <div 
-                        className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold text-base shrink-0 shadow-sm"
-                        style={{ backgroundColor: u.avatarColor || '#ea580c' }}
+                        className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold text-base shrink-0"
+                        style={{ backgroundColor: u.avatarColor || '#C4622D' }}
                       >
                         {u.name.charAt(0).toUpperCase()}
                       </div>
                       <div className="min-w-0">
-                        <div className="font-bold text-xs text-gray-900 truncate">{u.name}</div>
-                        <div className="text-[10px] text-gray-400 capitalize">{u.role}</div>
+                        <div className="font-semibold text-xs text-[#1C1915] truncate">{u.name}</div>
+                        <div className="text-[11px] text-[#5C564E] capitalize">{u.role}</div>
                       </div>
                     </button>
                   );
@@ -108,29 +108,29 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin }) => {
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1">Username</label>
+                <label className="block text-xs font-medium text-[#5C564E] mb-1">Username</label>
                 <div className="relative">
-                  <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                  <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#5C564E]" />
                   <input 
                     type="text"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="e.g. chef1"
-                    className="w-full pl-9 pr-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-chef-500 focus:border-transparent outline-none transition-all font-mono"
+                    className="w-full pl-9 pr-3 py-2.5 text-sm bg-white border border-[#D8CFC0] rounded-xl focus:ring-2 focus:ring-[#1D3B2A]/25 focus:border-[#1D3B2A] outline-none transition-all font-mono"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1">Passcode / Password</label>
+                <label className="block text-xs font-medium text-[#5C564E] mb-1">Passcode</label>
                 <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#5C564E]" />
                   <input 
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Enter password..."
-                    className="w-full pl-9 pr-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-chef-500 focus:border-transparent outline-none transition-all"
+                    className="w-full pl-9 pr-3 py-2.5 text-sm bg-white border border-[#D8CFC0] rounded-xl focus:ring-2 focus:ring-[#1D3B2A]/25 focus:border-[#1D3B2A] outline-none transition-all"
                     autoFocus
                   />
                 </div>
@@ -139,7 +139,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin }) => {
               <button 
                 type="submit"
                 disabled={isLoading || !password}
-                className="w-full bg-chef-600 text-white font-bold py-3.5 rounded-xl hover:bg-chef-700 transition-all transform active:scale-[0.98] flex items-center justify-center gap-2 shadow-lg shadow-chef-200 disabled:bg-gray-300 disabled:shadow-none disabled:cursor-not-allowed text-sm"
+                className="w-full bg-[#1D3B2A] text-[#FDFBF7] font-semibold py-3.5 rounded-xl hover:bg-[#2D6A4F] transition-all transform active:scale-[0.98] flex items-center justify-center gap-2 disabled:bg-[#D8CFC0] disabled:text-[#5C564E] disabled:cursor-not-allowed text-sm"
               >
                 {isLoading ? 'Verifying...' : 'Enter Kitchen'}
                 {!isLoading && <ArrowRight className="w-4 h-4" />}
@@ -147,24 +147,24 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin }) => {
             </form>
 
             {error && (
-              <div className="mt-4 flex items-start gap-2.5 p-3 bg-red-50 text-red-700 rounded-xl border border-red-100 text-xs">
+              <div className="mt-4 flex items-start gap-2.5 p-3 bg-red-50 text-red-700 rounded-xl border border-red-200 text-xs">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span className="font-medium">{error}</span>
               </div>
             )}
 
-            <div className="mt-5 p-2.5 bg-stone-50 border border-stone-200 rounded-xl text-[11px] text-stone-500 space-y-1">
-              <div className="flex items-center gap-1.5 font-bold text-stone-700">
-                <ShieldCheck className="w-3.5 h-3.5 text-chef-600" />
-                Default Credentials:
+            <div className="mt-5 p-3 bg-[#F6F2EA] border border-[#D8CFC0] rounded-xl text-[11px] text-[#5C564E] space-y-1">
+              <div className="flex items-center gap-1.5 font-semibold text-[#1C1915]">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#1D3B2A]" />
+                Default credentials
               </div>
-              <div>Head Chef (Admin): <code className="bg-white px-1 py-0.5 rounded border border-stone-200 font-mono text-stone-800">Mpishi4me!</code></div>
-              <div>Sous Chef: <code className="bg-white px-1 py-0.5 rounded border border-stone-200 font-mono text-stone-800">Cooking123!</code></div>
+              <div>Head Chef (Admin): <code className="bg-[#FDFBF7] px-1.5 py-0.5 rounded border border-[#D8CFC0] font-mono text-[#1C1915]">Mpishi4me!</code></div>
+              <div>Sous Chef: <code className="bg-[#FDFBF7] px-1.5 py-0.5 rounded border border-[#D8CFC0] font-mono text-[#1C1915]">Cooking123!</code></div>
             </div>
           </div>
           
-          <div className="bg-gray-50 p-3.5 text-center border-t border-gray-100">
-            <p className="text-[11px] text-gray-400 font-medium">Self-Hosted LXC Storage Container • Tailscale Mesh Ready</p>
+          <div className="bg-[#EDE6D8]/70 p-3.5 text-center border-t border-[#D8CFC0]">
+            <p className="text-[11px] text-[#5C564E] font-medium">Delbridge Homelab LXC • Local Avery AI • 100% Nut-Free</p>
           </div>
         </div>
 

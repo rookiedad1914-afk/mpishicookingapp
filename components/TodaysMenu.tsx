@@ -65,48 +65,48 @@ const TodaysMenu: React.FC<TodaysMenuProps> = ({ plan, recipes, onRecipeClick, o
     return (
       <div 
         onClick={() => onRecipeClick(recipeId)}
-        className="flex items-center gap-3 p-3 bg-white border border-gray-100 rounded-xl shadow-sm hover:shadow-md hover:border-chef-200 transition-all cursor-pointer group"
+        className="flex items-center gap-3 p-3 bg-[#FDFBF7] border border-[#D8CFC0] rounded-xl hover:border-[#1D3B2A]/50 hover:shadow-sm transition-all cursor-pointer group"
       >
-        <div className="w-12 h-12 bg-gray-100 rounded-lg overflow-hidden shrink-0">
+        <div className="w-12 h-12 bg-[#EDE6D8] rounded-lg overflow-hidden shrink-0">
           <img src={recipe.imageUrl} className="w-full h-full object-cover" alt="" />
         </div>
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-0.5">
-            <Icon className="w-3 h-3 text-chef-500" />
-            <span className="text-xs font-bold text-gray-400 uppercase tracking-wide">{type}</span>
+          <div className="flex items-center gap-1.5 mb-0.5">
+            <Icon className="w-3 h-3 text-[#C4622D]" />
+            <span className="text-xs font-semibold text-[#5C564E]">{type}</span>
           </div>
-          <h4 className="font-bold text-gray-800 text-sm truncate group-hover:text-chef-600 transition-colors">
+          <h4 className="font-display font-semibold text-[#1C1915] text-sm truncate group-hover:text-[#1D3B2A] transition-colors">
             {recipe.title}
           </h4>
         </div>
-        <ChevronRight className="w-4 h-4 text-gray-300 group-hover:text-chef-400" />
+        <ChevronRight className="w-4 h-4 text-[#D8CFC0] group-hover:text-[#1D3B2A]" />
       </div>
     );
   };
 
   return (
     <div className="mb-8">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-lg font-bold text-gray-800 flex items-center gap-2">
-          <Calendar className="w-5 h-5 text-chef-600" />
-          Today's Menu <span className="text-gray-400 font-normal">({today})</span>
+      <div className="flex items-center justify-between mb-3.5">
+        <h2 className="font-display text-lg font-semibold text-[#1C1915] flex items-center gap-2">
+          <Calendar className="w-4 h-4 text-[#1D3B2A]" />
+          Today's menu <span className="text-[#5C564E] font-sans text-sm font-normal">({today})</span>
         </h2>
         <button 
           onClick={onGoToPlanner}
-          className="text-sm text-chef-600 font-medium hover:underline"
+          className="text-sm text-[#1D3B2A] font-medium hover:text-[#C4622D] transition-colors"
         >
-          Edit Plan
+          Edit plan
         </button>
       </div>
 
       {!hasMeals ? (
         <div 
           onClick={onGoToPlanner}
-          className="bg-white border-2 border-dashed border-gray-200 rounded-xl p-6 text-center hover:border-chef-300 hover:bg-chef-50 transition-all cursor-pointer group"
+          className="bg-[#FDFBF7] border border-dashed border-[#D8CFC0] rounded-2xl p-6 text-center hover:border-[#1D3B2A]/60 hover:bg-[#EDE6D8]/40 transition-all cursor-pointer group"
         >
-          <Utensils className="w-8 h-8 text-gray-300 mx-auto mb-2 group-hover:text-chef-500 transition-colors" />
-          <p className="text-gray-500 font-medium">Nothing planned for today.</p>
-          <p className="text-sm text-gray-400">Click to add meals</p>
+          <Utensils className="w-7 h-7 text-[#5C564E]/60 mx-auto mb-2 group-hover:text-[#C4622D] transition-colors" />
+          <p className="text-[#1C1915] font-medium text-sm">Nothing planned for today.</p>
+          <p className="text-xs text-[#5C564E] mt-0.5">Click to add meals to this week's board</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

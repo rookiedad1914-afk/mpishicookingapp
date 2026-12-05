@@ -1,8 +1,55 @@
-/* Global custom styles & scrollbar utilities */
+/* Delbridge Organic Precision × Mpishi Culinary Styles */
+:root {
+  --bg-parchment: #F6F2EA;
+  --bg-ivory: #FDFBF7;
+  --bg-oatmeal: #EDE6D8;
+  --border-clay: #D8CFC0;
+  --ink-espresso: #1C1915;
+  --ink-slate: #5C564E;
+  --canopy: #1D3B2A;
+  --evergreen: #2D6A4F;
+  --forge: #C4622D;
+}
+
+body {
+  background-color: var(--bg-parchment);
+  color: var(--ink-espresso);
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+}
+
+.font-display {
+  font-family: "Fraunces", Georgia, serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.delbridge-card {
+  background-color: var(--bg-ivory);
+  border: 1px solid var(--border-clay);
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Warm subtle scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg-parchment);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-clay);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #bfb4a3;
 }

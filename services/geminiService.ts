@@ -4,8 +4,37 @@ import { Recipe, NewRecipeInput } from '../types';
 // Helper to get client with current key if available on client
 const getAiClient = () => {
   const apiKey = process.env.API_KEY;
-  if (!apiKey) throw new Error("API Key not found");
+  if (!apiKey) throw new Error("Avery / Ollama local AI is unreachable and no Gemini API key is set. Configure Ollama URL in Settings.");
   return new GoogleGenAI({ apiKey });
+};
+
+export interface MpishiAiStatus {
+  online: boolean;
+  provider: string;
+  ollamaOnline: boolean;
+  ollamaUrl: string;
+  ollamaModel: string;
+  ollamaVisionModel: string;
+  availableModels: string[];
+  geminiReady: boolean;
+  error?: string;
+}
+
+export const getMpishiAiStatus = async (): Promise<MpishiAiStatus | null> => {
+  try {
+    const r = await fetch('/api/ai/status');
+    if (r.ok) return await r.json();
+  } catch (_) {}
+  return null;
+};
+
+export const saveMpishiAiConfig = async (cfg: { ollamaUrl?: string; ollamaModel?: string; ollamaVisionModel?: string }) => {
+  const r = await fetch('/api/ai/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(cfg),
+  });
+  return await r.json();
 };
 
 // The default placeholder image

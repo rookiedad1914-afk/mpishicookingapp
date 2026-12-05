@@ -1,7 +1,8 @@
 
-import React, { useRef, useState } from 'react';
-import { X, Settings, Download, Upload, Database, FileJson, FileSpreadsheet, RefreshCw, ArrowRight, CheckCircle, ArrowLeft, Eye, Trash2, AlertTriangle, List } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { X, Settings, Download, Upload, Database, FileJson, FileSpreadsheet, RefreshCw, ArrowRight, CheckCircle, ArrowLeft, Eye, Trash2, AlertTriangle, Sparkles } from 'lucide-react';
 import * as dataService from '../services/dataService';
+import { getMpishiAiStatus, MpishiAiStatus, saveMpishiAiConfig } from '../services/geminiService';
 import { Recipe, WeeklyPlan } from '../types';
 import { getInventoryLocations } from '../services/storageService';
 
@@ -12,15 +13,57 @@ interface SettingsModalProps {
   weeklyPlan: WeeklyPlan;
   onImportData: (type: 'RECIPES' | 'INVENTORY' | 'BACKUP', data: any) => void;
   onReset?: () => void; // New prop for clearing data
+  onAiStatusUpdated?: (status: MpishiAiStatus) => void;
 }
 
 type ViewState = 'MENU' | 'CSV_WIZARD';
 type WizardStep = 'UPLOAD' | 'MAP' | 'PREVIEW' | 'CONFIRM';
 
-const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, recipes, inventory, weeklyPlan, onImportData, onReset }) => {
+const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, recipes, inventory, weeklyPlan, onImportData, onReset, onAiStatusUpdated }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [view, setView] = useState<ViewState>('MENU');
+
+  // Local Avery / Ollama AI Config State
+  const [aiStatus, setAiStatus] = useState<MpishiAiStatus | null>(null);
+  const [ollamaUrl, setOllamaUrl] = useState('http://127.0.0.1:11434');
+  const [textModel, setTextModel] = useState('qwen2.5:7b');
+  const [visionModel, setVisionModel] = useState('gemma3:4b');
+  const [aiSaving, setAiSaving] = useState(false);
+  const [aiMessage, setAiMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    getMpishiAiStatus().then(status => {
+      if (!status) return;
+      setAiStatus(status);
+      if (status.ollamaUrl) setOllamaUrl(status.ollamaUrl);
+      if (status.ollamaModel) setTextModel(status.ollamaModel);
+      if (status.ollamaVisionModel) setVisionModel(status.ollamaVisionModel);
+    });
+  }, []);
+
+  const handleSaveAiConfig = async () => {
+    setAiSaving(true);
+    setAiMessage(null);
+    try {
+      const updated = await saveMpishiAiConfig({
+        ollamaUrl: ollamaUrl.trim(),
+        ollamaModel: textModel.trim(),
+        ollamaVisionModel: visionModel.trim(),
+      });
+      setAiStatus(updated);
+      onAiStatusUpdated?.(updated);
+      setAiMessage(
+        updated.online
+          ? `Connected to ${updated.provider === 'avery-ollama' ? 'Local Avery / Ollama' : 'Cloud Gemini'} (${updated.ollamaModel})`
+          : `Saved, but Ollama at ${updated.ollamaUrl} is currently unreachable.`
+      );
+    } catch (err: any) {
+      setAiMessage(`Error: ${err.message || 'Could not save AI settings'}`);
+    } finally {
+      setAiSaving(false);
+    }
+  };
   
   // Wizard State
   const [wizardStep, setWizardStep] = useState<WizardStep>('UPLOAD');
@@ -160,6 +203,85 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, recipes, invento
 
   const renderMenu = () => (
     <div className="space-y-6 animate-in fade-in slide-in-from-right-2">
+        {/* Local Avery / Ollama AI Engine */}
+        <div className="p-4 bg-[#F6F2EA] border border-[#D8CFC0] rounded-xl space-y-3">
+            <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-semibold text-[#1C1915] flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-[#C4622D]" />
+                    Avery & Local Ollama AI
+                </h4>
+                <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                    aiStatus?.online
+                        ? 'bg-[#1D3B2A]/10 text-[#1D3B2A] border-[#1D3B2A]/25'
+                        : 'bg-[#C4622D]/10 text-[#A54E20] border-[#C4622D]/30'
+                }`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${aiStatus?.online ? 'bg-[#2D6A4F]' : 'bg-[#C4622D]'}`} />
+                    {aiStatus?.online ? `Online • ${aiStatus.ollamaModel}` : 'Offline'}
+                </span>
+            </div>
+            <p className="text-xs text-[#5C564E] leading-relaxed">
+                Mpishi routes recipe imports, modifications, and pantry recommendations through your local Avery Ollama server (no Gemini API key required). For LXC deployment, use your Windows PC&apos;s Tailscale IP.
+            </p>
+            <div className="space-y-2.5">
+                <div>
+                    <label className="block text-[11px] font-medium text-[#5C564E] mb-1">Ollama / Avery server URL</label>
+                    <input
+                        type="text"
+                        value={ollamaUrl}
+                        onChange={(e) => setOllamaUrl(e.target.value)}
+                        placeholder="http://127.0.0.1:11434 or http://100.x.y.z:11434"
+                        className="w-full px-3 py-2 text-xs font-mono bg-[#FDFBF7] border border-[#D8CFC0] rounded-lg focus:outline-none focus:border-[#1D3B2A]"
+                    />
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                        <label className="block text-[11px] font-medium text-[#5C564E] mb-1">Text model (JSON)</label>
+                        <input
+                            type="text"
+                            value={textModel}
+                            onChange={(e) => setTextModel(e.target.value)}
+                            placeholder="qwen2.5:7b"
+                            className="w-full px-3 py-2 text-xs font-mono bg-[#FDFBF7] border border-[#D8CFC0] rounded-lg focus:outline-none focus:border-[#1D3B2A]"
+                        />
+                    </div>
+                    <div>
+                        <label className="block text-[11px] font-medium text-[#5C564E] mb-1">Vision model (Photos)</label>
+                        <input
+                            type="text"
+                            value={visionModel}
+                            onChange={(e) => setVisionModel(e.target.value)}
+                            placeholder="gemma3:4b"
+                            className="w-full px-3 py-2 text-xs font-mono bg-[#FDFBF7] border border-[#D8CFC0] rounded-lg focus:outline-none focus:border-[#1D3B2A]"
+                        />
+                    </div>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px] text-[#5C564E]">
+                        {aiStatus?.availableModels?.length
+                            ? `Models ready: ${aiStatus.availableModels.slice(0, 3).join(', ')}`
+                            : '100% Nut-Free SunButter guard active'}
+                    </span>
+                    <button
+                        type="button"
+                        onClick={handleSaveAiConfig}
+                        disabled={aiSaving}
+                        className="px-3.5 py-1.5 bg-[#1D3B2A] hover:bg-[#2D6A4F] text-[#FDFBF7] rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+                    >
+                        {aiSaving ? 'Testing...' : 'Save & Test'}
+                    </button>
+                </div>
+                {aiMessage && (
+                    <div className={`text-xs p-2.5 rounded-lg border ${
+                        aiMessage.startsWith('Connected')
+                            ? 'bg-[#1D3B2A]/10 text-[#1D3B2A] border-[#1D3B2A]/25'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                    }`}>
+                        {aiMessage}
+                    </div>
+                )}
+            </div>
+        </div>
+
         {/* Export Section */}
         <div>
             <h4 className="text-sm font-bold text-gray-400 uppercase tracking-wider mb-3 flex items-center gap-2">
@@ -445,17 +567,17 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, recipes, invento
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh] h-[650px]">
-        <div className="p-4 border-b border-gray-100 flex justify-between items-center bg-gray-50">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1C1915]/60 backdrop-blur-sm">
+      <div className="bg-[#FDFBF7] border border-[#D8CFC0] rounded-2xl shadow-xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh] h-[680px]">
+        <div className="p-4 border-b border-[#D8CFC0] flex justify-between items-center bg-[#F6F2EA]">
           <div className="flex items-center gap-2">
-            <Settings className="w-5 h-5 text-gray-700" />
-            <h3 className="font-bold text-gray-800">
-                {view === 'MENU' ? 'Settings & Data' : 'CSV Import Wizard'}
+            <Settings className="w-5 h-5 text-[#1D3B2A]" />
+            <h3 className="font-display font-semibold text-[#1C1915]">
+                {view === 'MENU' ? 'Settings & Local Avery AI' : 'CSV Import Wizard'}
             </h3>
           </div>
-          <button onClick={onClose} className="p-1 hover:bg-gray-200 rounded-full">
-            <X className="w-5 h-5 text-gray-500" />
+          <button onClick={onClose} className="p-1 hover:bg-[#EDE6D8] rounded-full transition-colors">
+            <X className="w-5 h-5 text-[#5C564E]" />
           </button>
         </div>
 
@@ -464,8 +586,8 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, recipes, invento
         </div>
 
         {view === 'MENU' && (
-            <div className="p-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-2">
-            <button onClick={onClose} className="px-4 py-2 bg-gray-200 text-gray-700 hover:bg-gray-300 rounded-lg text-sm font-medium transition-colors">
+            <div className="p-4 bg-[#F6F2EA] border-t border-[#D8CFC0] flex justify-end gap-2">
+            <button onClick={onClose} className="px-4 py-2 bg-[#EDE6D8] text-[#1C1915] hover:bg-[#D8CFC0] rounded-lg text-sm font-medium transition-colors">
                 Close
             </button>
             </div>
