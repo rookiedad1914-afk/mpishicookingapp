@@ -1,7 +1,7 @@
 
 import React, { useState } from 'react';
-import { X, Search, PlusCircle } from 'lucide-react';
-import { Recipe } from '../types';
+import { X, Search, PlusCircle, UtensilsCrossed } from 'lucide-react';
+import { Recipe, DINING_OUT_ID } from '../types';
 
 interface RecipeSelectorProps {
   recipes: Recipe[];
@@ -48,6 +48,15 @@ const RecipeSelector: React.FC<RecipeSelectorProps> = ({ recipes, onSelect, onCl
             />
           </div>
           
+          <button
+            type="button"
+            onClick={() => onSelect(DINING_OUT_ID)}
+            className="w-full py-2.5 px-3 bg-[#FDF6F0] text-[#A54E20] border border-[#EED1BC] font-semibold rounded-lg hover:bg-[#F8E8DC] transition-colors flex items-center justify-center gap-2 text-sm"
+          >
+            <UtensilsCrossed className="w-4 h-4" />
+            <span>Eating Out (No Groceries)</span>
+          </button>
+
           {search.trim() && (
              <button
                 onClick={handleCustomSelect}
